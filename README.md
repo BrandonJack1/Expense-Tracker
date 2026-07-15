@@ -1,56 +1,78 @@
-# Welcome to your Expo app 👋
+# Expense Tracker
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A personal iPhone expense-logging app built with **Expo (React Native)**. Take screenshots of your bank transactions, and the app extracts and categorizes them automatically using **Claude Sonnet 5**. When it isn't sure about a category it asks you — and it learns from your answers, so future scans need less and less input.
 
-## Get started
+## How it works
 
-1. Install dependencies
+```
+iPhone app ── screenshot ──▶ Supabase Edge Function `parse-screenshot`
+                               │  Claude Sonnet 5 (vision + guaranteed JSON output)
+                               │  prompt includes your categories + learned merchant rules
+                               ▼
+                 transactions[] with {category, confidence}
+                               │
+        confident ones auto-fill; uncertain ones ask you
+                               │
+        your answer ──▶ merchant_rules table (the learning memory)
+```
 
-   ```bash
-   npm install
+- Merchants you've confirmed **twice** are trusted and skip review entirely (applied client-side before the AI's opinion).
+- All learned rules are also injected into the AI prompt, so close variants of known merchants ("STARBUCKS #1234" vs "Starbucks Coffee") categorize correctly too.
+- Your Anthropic API key lives only in a Supabase Edge Function secret — it never ships inside the app.
+
+## One-time setup
+
+### 1. Supabase project
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Enable anonymous sign-ins: **Authentication → Sign In / Up → Anonymous sign-ins → ON**.
+3. Link the project (CLI config is already in `supabase/`):
+
+   ```sh
+   supabase link --project-ref YOUR_PROJECT_REF
    ```
 
-2. Start the app
+4. Apply the schema:
 
-   ```bash
+   ```sh
+   supabase db push
+   ```
+
+   (Or paste `supabase/migrations/0001_init.sql` into the dashboard's SQL editor.)
+
+### 2. Edge Function (the AI part)
+
+```sh
+supabase secrets set ANTHROPIC_API_KEY=sk-ant-...   # from platform.claude.com
+supabase functions deploy parse-screenshot
+```
+
+### 3. App environment
+
+```sh
+cp .env.example .env
+# fill in EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY
+# (dashboard → Project Settings → API)
+```
+
+## Run on your iPhone
+
+1. Install **Expo Go** from the App Store.
+2. Make sure your Mac and iPhone are on the same Wi-Fi.
+3. Start the dev server and scan the QR code with the iPhone camera:
+
+   ```sh
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+On first launch the app signs you in anonymously and seeds default categories (Groceries, Dining, Transport, …). Head to the **Scan** tab, pick a bank screenshot, review the parsed transactions, and save.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Verifying the learning loop
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+1. Scan a screenshot; correct one transaction's category in the review sheet.
+2. Correct the same merchant once more (or edit it on the Transactions tab).
+3. Scan another screenshot containing that merchant — it now auto-categorizes with a ✓ and no review prompt.
 
-## Get a fresh project
+## Cost
 
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Each screenshot scan costs roughly **$0.01** in Claude API usage — about $1/month at 100 scans.
